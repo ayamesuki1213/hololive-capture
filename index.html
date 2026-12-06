@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>hololive capture</title>
+    <!-- Favicon / Tab Icon -->
+    <link rel="icon" type="image/png" href="public/app-icon.png">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: M PLUS Rounded 1c & Montserrat (公式風の欧文フォント追加) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;900&family=Montserrat:ital,wght@0,700;0,900;1,800&display=swap" rel="stylesheet">
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- TensorFlow.js & Teachable Machine Image Library -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+    <style>
+        :root {
+            --holo-cyan: #00A1E9;
+            --holo-cyan-light: #38BDF8;
+            --holo-cyan-pale: #E0F5FF;
+            --holo-navy: #1E293B;
+        }
+
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            overflow: hidden;
+            color: var(--holo-navy);
+        }
+
+        .font-en {
+            font-family: 'Montserrat', sans-serif;
+        }
+
+        /* カメラフェード用のトランジションクラス */
+        .camera-fade-out {
+            opacity: 0;
+            transition: opacity 0.4s ease-in-out;
+        }
+
+        /* 本家ホロライブ公式サイト風のクリーン＆爽やかなシアン背景 */
+        .bg-holo-official {
+            background-color: #F4FAFF;
+            background-image: 
+                radial-gradient(circle at 12% 18%, rgba(0, 161, 233, 0.08) 0%, transparent 45%),
+                radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.12) 0%, transparent 50%),
+                linear-gradient(135deg, #FFFFFF 0%, #EFF8FF 55%, #DFF2FF 100%);
+            position: relative;
+        }
+
+        /* 公式サイト風の斜め幾何学デコレーション */
+        .holo-bg-deco {
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .holo-stripe-1 {
+            position: absolute;
+            top: -15%;
+            right: -8%;
+            width: 45vw;
+            height: 140vh;
+            background: linear-gradient(180deg, rgba(0, 161, 233, 0.07) 0%, rgba(0, 161, 233, 0.01) 100%);
+            transform: rotate(18deg);
+            border-left: 2px solid rgba(0, 161, 233, 0.12);
+        }
+
+        .holo-stripe-2 {
+            position: absolute;
+            bottom: -20%;
+            left: -10%;
+            width: 35vw;
+            height: 120vh;
+            background: linear-gradient(0deg, rgba(56, 189, 248, 0.08) 0%, transparent 100%);
+            transform: rotate(18deg);
+            border-right: 1px solid rgba(0, 161, 233, 0.1);
+        }
+
+        /* 微細なドットグリッドパターン */
+        .holo-dot-grid {
+            position: absolute;
+            inset: 0;
+            background-image: radial-gradient(rgba(0, 161, 233, 0.16) 1.2px, transparent 1.2px);
+            background-size: 28px 28px;
+            opacity: 0.6;
+        }
+
+        body.no-animation .bg-holo-official,
+        body.no-animation {
+            animation: none !important;
+            background: #F4FAFF;
+        }
+
+        /* アニメーションOFF時にすべてのトランジション・アニメーションを即時反映 */
+        body.no-animation *,
+        body.no-animation *::before,
+        body.no-animation *::after {
+            animation: none !important;
+            transition: none !important;
+        }
+
+        /* スクロールバー非表示用ユーティリティ（スクロール機能は維持） */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* ホロライブのロゴにある再生マーク（三角）をモチーフにした浮遊オブジェクト */
+        .floating-triangle {
+            position: absolute;
+            top: 100vh;
+            opacity: 0;
+            animation: floatUp 12s linear infinite;
+            animation-fill-mode: both;
+            clip-path: polygon(15% 0%, 100% 50%, 15% 100%);
+            background-color: currentColor;
+        }
+
+        @keyframes floatUp {
+            0% { transform: translateY(0) rotate(0deg) scale(0.8); opacity: 0; }
+            15% { opacity: 0.45; }
+            55% { opacity: 0.35; }
+            80% { opacity: 0; }
+            100% { transform: translateY(-110vh) rotate(240deg) scale(1.1); opacity: 0; }
+        }
+
+        /* 本家風のシアンブルーグラデーションタイトル */
+        .title-text {
+            background: linear-gradient(90deg, #0086C9 0%, #00A1E9 55%, #38BDF8 100%);
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 0.02em;
+        }
+
+        /* 公式サイトのホワイトカード＆シャープなガラスパネル */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.94);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(0, 161, 233, 0.18);
+            box-shadow: 0 12px 32px -5px rgba(0, 134, 201, 0.1), 0 4px 12px -2px rgba(15, 23, 42, 0.04);
+        }
+
+        /* 本家サイト風のメインボタン */
+        .btn-holo-primary {
+            background: linear-gradient(135deg, #00A1E9 0%, #0082C8 100%);
+            box-shadow: 0 6px 18px rgba(0, 161, 233, 0.3);
+        }
+        .btn-holo-primary:hover {
+            background: linear-gradient(135deg, #008FD1 0%, #006CA8 100%);
+            box-shadow: 0 8px 22px rgba(0, 161, 233, 0.42);
+            transform: translateY(-1px);
+        }
+
+        @keyframes pulse-soft {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        .btn-pulse {
+            animation: pulse-soft 2s infinite;
+        }
+        
+        .transition-fade {
+            transition: opacity 0.5s ease-in-out, transform 0.5s ease-in-out;
+        }
+
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: #00A1E9;
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: #00A1E9;
+        }
+        .toggle-checkbox {
+            right: 24px;
+            border-color: #d1d5db;
+            transition: all 0.2s ease-in;
+        }
+        .toggle-label {
+            transition: all 0.2s ease-in;
+        }
+    </style>
+</head>
+<body class="bg-holo-official w-screen h-screen relative flex items-center justify-center">
+
+    <!-- ホロライブ公式サイト風の背景装飾レイヤー -->
+    <div class="holo-bg-deco">
+        <div class="holo-dot-grid"></div>
+        <div class="holo-stripe-1"></div>
+        <div class="holo-stripe-2"></div>
+    </div>
+
+    <!-- Floating Background Elements (ロゴモチーフの三角プリズム) -->
+    <div id="floating-container" class="absolute inset-0 overflow-hidden pointer-events-none z-0"></div>
+
+    <!-- Loading Screen (アプリ起動時にも使用) -->
+    <div id="loading-screen" class="transition-fade z-50 flex flex-col items-center justify-center fixed inset-0 bg-white/80 backdrop-blur-md">
+        <div class="glass-panel p-8 rounded-2xl flex flex-col items-center text-slate-700 shadow-2xl max-w-sm w-11/12 relative overflow-hidden">
+            <!-- トップの公式シアンアクセントライン -->
+            <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-sky-400 via-[#00A1E9] to-cyan-300"></div>
+            <i class="fa-solid fa-spinner fa-spin text-5xl text-[#00A1E9] mb-4"></i>
+            <h2 id="loading-title" class="text-lg md:text-xl font-bold mb-1 whitespace-nowrap text-slate-800">モデルを読み込み中…</h2>
+            <p id="loading-subtitle" class="text-xs font-bold tracking-wider text-[#00A1E9] font-en uppercase">NOW LOADING...</p>
+            
+            <div class="w-full bg-sky-100 rounded-full h-2.5 mt-6 overflow-hidden">
+                <div id="progress-bar" class="bg-gradient-to-r from-[#00A1E9] to-sky-300 h-2.5 rounded-full w-0 transition-all duration-75"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Capture Screen (デフォルト画面) -->
+    <div id="capture-screen" class="transition-fade opacity-0 z-30 w-full h-full absolute inset-0 overflow-y-auto bg-transparent flex flex-col">
+        <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-sky-100 px-4 md:px-6 py-3.5 flex justify-between items-center shadow-sm">
+            <div class="flex items-center gap-3">
+                <button class="menu-btn w-10 h-10 rounded-xl bg-sky-50 hover:bg-sky-100 flex items-center justify-center text-[#00A1E9] transition-colors border border-sky-200/60">
+                    <i class="fa-solid fa-bars text-lg"></i>
+                </button>
+                <div class="flex items-center gap-2.5">
+                    <span class="w-1.5 h-6 bg-[#00A1E9] rounded-full inline-block"></span>
+                    <div class="flex flex-col">
+                        <h1 class="text-lg md:text-xl font-black title-text leading-tight">ホロライブキャプチャ</h1>
+                        <span class="text-[10px] font-en font-bold tracking-widest text-sky-400 uppercase leading-none">HOLOLIVE CAPTURE</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="flex-1 relative flex items-center justify-center p-4 md:p-6 w-full h-full">
+            <div id="camera-prompt-panel" class="glass-panel p-9 rounded-2xl flex flex-col items-center text-slate-700 text-center w-full max-w-sm relative overflow-hidden">
+                <!-- 公式風の斜めコーナー装飾 -->
+                <div class="absolute -top-10 -right-10 w-24 h-24 bg-sky-100/70 rotate-45 pointer-events-none"></div>
+                <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#00A1E9] to-sky-300"></div>
+
+                <div class="w-24 h-24 bg-sky-50 rounded-2xl flex items-center justify-center mb-5 shadow-inner overflow-hidden p-2 border border-sky-200/70 relative">
+                    <img src="public/app-icon.png" alt="App Icon" class="w-full h-full object-contain rounded-xl" onerror="this.onerror=null; if(this.parentElement){ this.parentElement.innerHTML='<i class=\'fa-solid fa-camera text-4xl text-[#00A1E9]\'></i>'; }">
+                </div>
+                <span class="text-[11px] font-en font-extrabold tracking-widest text-[#00A1E9] uppercase mb-1">TALENT SCANNER</span>
+                <h2 class="text-2xl font-black mb-6 title-text font-en">hololive capture</h2>
+                <button id="start-camera-btn" class="btn-holo-primary relative inline-flex items-center justify-center px-8 py-3.5 font-bold text-white rounded-xl focus:outline-none focus:ring-4 focus:ring-sky-200 transition-all duration-300 w-full">
+                    <i class="fa-solid fa-camera mr-2"></i>カメラを起動
+                </button>
+            </div>
+
+            <div id="camera-ui" class="hidden w-full h-full flex flex-col landscape:flex-row items-center justify-center gap-6 landscape:gap-10">
+                <div id="camera-container" class="w-full max-w-3xl aspect-[3/4] sm:aspect-video bg-slate-900 rounded-2xl overflow-hidden shadow-2xl relative border-4 border-white ring-2 ring-sky-200 shrink min-h-0 max-h-[60vh] md:max-h-[70vh]">
+                    <video id="camera-feed" class="w-full h-full object-cover" autoplay playsinline muted></video>
+                    <canvas id="snapshot-canvas" class="hidden"></canvas>
+                    <!-- 公式配信画面風のHUDオーバーレイ -->
+                    <div class="absolute inset-0 pointer-events-none flex flex-col justify-between p-4 z-10">
+                        <div class="flex justify-between items-start">
+                            <div class="flex items-center gap-1.5 bg-slate-900/75 backdrop-blur-sm text-white text-xs font-en font-bold px-2.5 py-1 rounded-md border border-white/20 shadow-md">
+                                <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+                                <span>REC</span>
+                            </div>
+                            <div class="bg-[#00A1E9]/90 text-white text-[10px] font-en font-extrabold tracking-wider px-2.5 py-1 rounded-md shadow-sm">
+                                HOLOLIVE PRO
+                            </div>
+                        </div>
+                        <!-- 四隅のファインダー枠線 -->
+                        <div class="flex justify-between items-end opacity-70">
+                            <div class="w-5 h-5 border-b-2 border-l-2 border-[#00A1E9]"></div>
+                            <div class="w-5 h-5 border-b-2 border-r-2 border-[#00A1E9]"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex items-center justify-center flex-shrink-0 pb-6 landscape:pb-0">
+                    <button id="shutter-btn" class="w-20 h-20 md:w-24 md:h-24 bg-white/90 backdrop-blur-md rounded-full flex items-center justify-center border-4 border-sky-200 shadow-xl hover:border-[#00A1E9] active:scale-90 transition-all duration-200">
+                        <div class="w-14 h-14 md:w-16 md:h-16 bg-gradient-to-br from-[#00A1E9] to-sky-400 rounded-full shadow-inner border-2 border-white flex items-center justify-center text-white">
+                            <i class="fa-solid fa-camera text-xl md:text-2xl"></i>
+                        </div>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Screen (図鑑画面 - ホロライブ公式タレント一覧風) -->
+    <div id="main-screen" class="hidden transition-fade opacity-0 z-30 w-full h-full absolute inset-0 overflow-y-auto bg-white/50 backdrop-blur-md">
+        <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-sky-100 px-4 md:px-6 py-3.5 flex justify-between items-center shadow-sm">
+            <div class="flex items-center gap-3">
+                <button class="menu-btn w-10 h-10 rounded-xl bg-sky-50 hover:bg-sky-100 flex items-center justify-center text-[#00A1E9] transition-colors border border-sky-200/60">
+                    <i class="fa-solid fa-bars text-lg"></i>
+                </button>
+                <div class="flex items-center gap-2.5">
+                    <span class="w-1.5 h-6 bg-[#00A1E9] rounded-full inline-block"></span>
+                    <div class="flex flex-col">
+                        <h1 class="text-lg md:text-xl font-black title-text leading-tight">ホロライブ図鑑</h1>
+                        <span class="text-[10px] font-en font-bold tracking-widest text-sky-400 uppercase leading-none">TALENT ARCHIVE</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="p-4 md:p-6 max-w-6xl mx-auto pb-24">
+            <!-- スマホ縦画面でも横2列（2マス）に固定し、画面が大きくなると3列・4列へレスポンシブ拡大 -->
+            <div id="card-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
+                <!-- Cards generated by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Holomen Detail Screen (撮影結果表示画面 - 公式タレント詳細ページ風) -->
+    <div id="detail-screen" class="hidden transition-fade opacity-0 z-30 w-full h-full absolute inset-0 overflow-y-auto no-scrollbar bg-white/55 backdrop-blur-md flex flex-col">
+        <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-sky-100 px-4 md:px-6 py-3.5 flex justify-between items-center shrink-0 shadow-sm">
+            <div class="flex items-center gap-3">
+                <button class="menu-btn w-10 h-10 rounded-xl bg-sky-50 hover:bg-sky-100 flex items-center justify-center text-[#00A1E9] transition-colors border border-sky-200/60">
+                    <i class="fa-solid fa-bars text-lg"></i>
+                </button>
+                <div class="flex items-center gap-2.5">
+                    <span class="w-1.5 h-6 bg-[#00A1E9] rounded-full inline-block"></span>
+                    <div class="flex flex-col">
+                        <h1 class="text-lg md:text-xl font-black title-text leading-tight">キャプチャ結果</h1>
+                        <span class="text-[10px] font-en font-bold tracking-widest text-sky-400 uppercase leading-none">CAPTURE RESULT</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="flex-1 flex flex-col items-center justify-center p-4 md:p-6 w-full mx-auto max-w-3xl gap-4 pb-8">
+            <!-- カード内の不要なスクロールバーを防止 -->
+            <div class="glass-panel rounded-2xl p-5 md:p-8 flex flex-col md:flex-row gap-6 items-center md:items-start relative w-full overflow-hidden">
+                <!-- 公式風の斜めシアン装飾 -->
+                <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#00A1E9] via-sky-400 to-cyan-300"></div>
+                <div class="absolute -bottom-12 -right-12 w-36 h-36 bg-sky-50 rotate-45 pointer-events-none"></div>
+
+                <!-- ホロメン公式イラスト画像 (public/ホロメン/名前/名前.png) -->
+                <div class="w-40 md:w-64 aspect-[3/4] bg-gradient-to-b from-sky-50 to-white rounded-xl flex flex-col items-center justify-center border border-sky-200 shadow-sm shrink-0 relative overflow-hidden mx-auto md:mx-0">
+                    <img id="captured-snapshot" class="absolute inset-0 w-full h-full object-contain p-0.5 hidden" alt="Holomen Image">
+                    <div id="snapshot-placeholder" class="flex flex-col items-center justify-center p-4 text-center">
+                        <i class="fa-solid fa-user text-5xl md:text-6xl text-sky-200 mb-2"></i>
+                        <span class="text-xs text-sky-300 font-en font-bold">IMAGE AREA</span>
+                    </div>
+                </div>
+
+                <!-- プロフィール詳細 -->
+                <div class="flex-1 w-full flex flex-col gap-3 md:gap-4 z-10">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                            <span id="detail-badge" class="inline-block px-3 py-0.5 bg-[#00A1E9] text-white rounded-md text-xs font-bold shadow-sm">一致度: 95%</span>
+                            <span id="detail-sub" class="text-xs md:text-sm text-[#00A1E9] bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-md font-bold">0期生</span>
+                        </div>
+                        <h2 id="detail-name" class="text-2xl md:text-3xl font-black text-slate-800 tracking-tight">ときのそら</h2>
+                    </div>
+
+                    <!-- 公式サイトのDATAテーブル風レイアウト -->
+                    <div class="bg-sky-50/70 rounded-xl p-3.5 md:p-4 border border-sky-100 flex flex-col gap-2.5 text-xs md:text-sm">
+                        <div class="flex items-center justify-between font-bold border-b border-sky-100 pb-1.5">
+                            <span class="text-[#00A1E9] flex items-center gap-1.5"><span class="w-1.5 h-1.5 bg-[#00A1E9] rotate-45"></span>誕生日</span>
+                            <span id="info-birthday" class="text-slate-800">5月15日</span>
+                        </div>
+                        <div class="flex items-center justify-between font-bold border-b border-sky-100 pb-1.5">
+                            <span class="text-[#00A1E9] flex items-center gap-1.5"><span class="w-1.5 h-1.5 bg-[#00A1E9] rotate-45"></span>デビュー日</span>
+                            <span id="info-debut" class="text-slate-800">2017年9月7日</span>
+                        </div>
+                        <div class="flex items-center justify-between font-bold">
+                            <span class="text-[#00A1E9] flex items-center gap-1.5"><span class="w-1.5 h-1.5 bg-[#00A1E9] rotate-45"></span>身長</span>
+                            <span id="info-height" class="text-slate-800">160cm</span>
+                        </div>
+                    </div>
+
+                    <div class="pt-1">
+                        <p id="detail-description" class="text-xs md:text-sm text-slate-600 leading-relaxed">
+                            ホロライブの記念すべき最初のメンバー。歌とファンを何よりも大切にする、みんなの大好きなアイドル。
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col w-full justify-center items-center gap-3 mt-2 shrink-0 pb-6">
+                <a id="youtube-link-btn" href="https://www.youtube.com/@TokinoSora" target="_blank" rel="noopener noreferrer" class="relative inline-flex items-center justify-center px-8 py-3.5 font-bold text-white bg-gradient-to-r from-red-500 to-rose-600 rounded-xl shadow-md hover:from-red-600 hover:to-rose-700 focus:outline-none focus:ring-4 focus:ring-red-200 transition-all duration-300 w-full max-w-sm">
+                    <i class="fa-brands fa-youtube text-xl mr-2"></i>YouTubeチャンネルを見る
+                </a>
+                <button id="re-capture-btn" class="btn-holo-primary relative inline-flex items-center justify-center px-8 py-3.5 font-bold text-white rounded-xl focus:outline-none focus:ring-4 focus:ring-sky-200 transition-all duration-300 w-full max-w-sm">
+                    <i class="fa-solid fa-camera mr-2"></i>もう一度撮影する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sidebar Overlay & Menu -->
+    <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 hidden opacity-0 transition-opacity duration-300 cursor-pointer"></div>
+    <div id="sidebar-menu" class="fixed top-0 left-0 h-full w-68 bg-white/95 backdrop-blur-xl z-50 transform -translate-x-full transition-transform duration-300 shadow-2xl flex flex-col border-r border-sky-100">
+        <div class="p-5 border-b border-sky-100 flex justify-between items-center bg-gradient-to-r from-sky-50/80 to-white">
+            <div class="flex items-center gap-2">
+                <span class="w-1.5 h-5 bg-[#00A1E9] rounded-full"></span>
+                <h2 class="font-black text-lg title-text font-en">MENU</h2>
+            </div>
+            <button id="close-sidebar" class="w-8 h-8 rounded-lg hover:bg-sky-100 flex items-center justify-center text-slate-500 hover:text-[#00A1E9] transition-colors">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+        </div>
+        <nav class="flex-1 p-4 flex flex-col gap-2.5">
+            <button id="nav-capture" class="w-full flex items-center gap-3.5 p-3 rounded-xl hover:bg-sky-50 border border-transparent hover:border-sky-100 text-slate-700 transition-all text-left group">
+                <div class="w-10 h-10 rounded-lg bg-sky-100 flex items-center justify-center text-[#00A1E9] group-hover:bg-[#00A1E9] group-hover:text-white transition-colors">
+                    <i class="fa-solid fa-camera"></i>
+                </div>
+                <div class="flex flex-col">
+                    <span class="font-bold text-sm text-slate-800">ホロライブキャプチャ</span>
+                    <span class="text-[10px] font-en font-bold text-sky-400">CAPTURE</span>
+                </div>
+            </button>
+            <button id="nav-zukan" class="w-full flex items-center gap-3.5 p-3 rounded-xl hover:bg-sky-50 border border-transparent hover:border-sky-100 text-slate-700 transition-all text-left group">
+                <div class="w-10 h-10 rounded-lg bg-sky-100 flex items-center justify-center text-[#00A1E9] group-hover:bg-[#00A1E9] group-hover:text-white transition-colors">
+                    <i class="fa-solid fa-book"></i>
+                </div>
+                <div class="flex flex-col">
+                    <span class="font-bold text-sm text-slate-800">ホロライブ図鑑</span>
+                    <span class="text-[10px] font-en font-bold text-sky-400">TALENTS</span>
+                </div>
+            </button>
+            
+            <hr class="my-2 border-sky-100">
+
+            <button id="nav-settings" class="w-full flex items-center gap-3.5 p-3 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-200 text-slate-700 transition-all text-left group">
+                <div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500 group-hover:bg-slate-700 group-hover:text-white transition-colors">
+                    <i class="fa-solid fa-gear"></i>
+                </div>
+                <div class="flex flex-col">
+                    <span class="font-bold text-sm text-slate-800">設定</span>
+                    <span class="text-[10px] font-en font-bold text-slate-400">SETTINGS</span>
+                </div>
+            </button>
+        </nav>
+        <div class="p-4 border-t border-sky-100 text-center text-xs text-sky-400 font-en font-bold tracking-wider bg-sky-50/40">
+            hololive capture ver1.0
+        </div>
+    </div>
+
+    <!-- Zukan Detail Modal (解放済みタレントの詳細モーダル) -->
+    <div id="zukan-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-300">
+        <div class="glass-panel rounded-2xl p-6 md:p-8 max-w-2xl w-full flex flex-col md:flex-row gap-6 shadow-2xl relative transform scale-95 transition-transform duration-300 bg-white max-h-[90vh] overflow-y-auto">
+            <!-- トップのシアンバー -->
+            <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#00A1E9] to-sky-300"></div>
+
+            <button id="close-zukan-modal" class="absolute top-4 right-4 z-10 w-8 h-8 rounded-lg bg-sky-50 hover:bg-sky-100 flex items-center justify-center text-slate-500 hover:text-[#00A1E9] transition-colors">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            
+            <!-- 画像表示領域 -->
+            <div class="w-48 md:w-60 aspect-[3/4] bg-gradient-to-b from-sky-50 to-white rounded-xl flex flex-col items-center justify-center border border-sky-200 shadow-sm shrink-0 relative overflow-hidden mx-auto md:mx-0">
+                <img id="zukan-modal-img" class="absolute inset-0 w-full h-full object-contain p-0.5 hidden" alt="Holomen Image">
+                <div id="zukan-modal-placeholder" class="flex flex-col items-center justify-center p-4 text-center">
+                    <i class="fa-solid fa-user text-5xl text-sky-200 mb-2"></i>
+                    <span class="text-xs text-sky-300 font-en font-bold">IMAGE AREA</span>
+                </div>
+            </div>
+
+            <div class="flex-1 flex flex-col gap-3">
+                <div class="flex flex-col items-start gap-1">
+                    <span id="zukan-modal-gen" class="text-xs font-bold text-white bg-[#00A1E9] px-2.5 py-0.5 rounded-md">0期生</span>
+                    <h2 id="zukan-modal-name" class="text-2xl font-black text-slate-800">ときのそら</h2>
+                </div>
+                
+                <div class="bg-sky-50/70 rounded-xl p-4 border border-sky-100 flex flex-col gap-2.5 text-sm">
+                    <div class="flex justify-between font-bold border-b border-sky-100 pb-1.5">
+                        <span class="text-[#00A1E9] flex items-center gap-1.5"><span class="w-1.5 h-1.5 bg-[#00A1E9] rotate-45"></span>誕生日</span>
+                        <span id="zukan-modal-birthday" class="text-slate-800">5月15日</span>
+                    </div>
+                    <div class="flex justify-between font-bold border-b border-sky-100 pb-1.5">
+                        <span class="text-[#00A1E9] flex items-center gap-1.5"><span class="w-1.5 h-1.5 bg-[#00A1E9] rotate-45"></span>デビュー日</span>
+                        <span id="zukan-modal-debut" class="text-slate-800">2017年9月7日</span>
+                    </div>
+                    <div class="flex justify-between font-bold">
+                        <span class="text-[#00A1E9] flex items-center gap-1.5"><span class="w-1.5 h-1.5 bg-[#00A1E9] rotate-45"></span>身長</span>
+                        <span id="zukan-modal-height" class="text-slate-800">160cm</span>
+                    </div>
+                </div>
+
+                <p id="zukan-modal-desc" class="text-sm text-slate-600 leading-relaxed pt-1">
+                    ホロライブの記念すべき最初のメンバー。歌とファンを何よりも大切にする、みんなの大好きなアイドル。
+                </p>
+
+                <!-- 図鑑詳細モーダル内にもYouTubeチャンネルアクセスボタンを追加 -->
+                <a id="zukan-modal-youtube" href="https://www.youtube.com/@TokinoSora" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center justify-center px-5 py-3 font-bold text-sm text-white bg-gradient-to-r from-red-500 to-rose-600 rounded-xl shadow-md hover:from-red-600 hover:to-rose-700 transition-all duration-300 w-full">
+                    <i class="fa-brands fa-youtube text-lg mr-2"></i>YouTubeチャンネルを見る
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal (設定モーダル) -->
+    <div id="settings-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-300">
+        <div class="glass-panel rounded-2xl p-6 md:p-8 max-w-md w-full flex flex-col gap-5 shadow-2xl relative transform scale-95 transition-transform duration-300 bg-white overflow-hidden">
+            <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#00A1E9] to-sky-300"></div>
+            <div class="flex justify-between items-center border-b border-sky-100 pb-3.5">
+                <div class="flex items-center gap-2">
+                    <span class="w-1.5 h-5 bg-[#00A1E9] rounded-full"></span>
+                    <h2 class="text-xl font-black title-text">設定</h2>
+                </div>
+                <button id="close-settings-modal" class="w-8 h-8 rounded-lg bg-sky-50 hover:bg-sky-100 flex items-center justify-center text-slate-500 hover:text-[#00A1E9] transition-colors">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="flex flex-col gap-3.5">
+                <div class="flex items-center justify-between p-3.5 rounded-xl bg-sky-50/60 border border-sky-100">
+                    <div class="flex flex-col">
+                        <span class="font-bold text-slate-700 text-sm">画面のアニメーション</span>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="animation-toggle" class="sr-only peer" checked>
+                        <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#00A1E9]"></div>
+                    </label>
+                </div>
+
+                <!-- 図鑑データの初期化エリア -->
+                <div class="flex items-center justify-between p-3.5 rounded-xl bg-red-50/70 border border-red-100">
+                    <div class="flex flex-col">
+                        <span class="font-bold text-red-600 text-sm">図鑑データの初期化</span>
+                        <span class="text-[11px] text-red-400">解放状況をすべて未開放に戻します</span>
+                    </div>
+                    <button id="reset-zukan-btn" class="px-4 py-2 bg-red-500 hover:bg-red-600 active:scale-95 text-white text-xs font-bold rounded-lg shadow-sm transition-all">
+                        リセット
+                    </button>
+                </div>
+
+                <!-- デバッグ用：全員解放ボタン -->
+                <div class="flex items-center justify-between p-3.5 rounded-xl bg-sky-50/80 border border-sky-200/70">
+                    <div class="flex flex-col">
+                        <span class="font-bold text-[#00A1E9] text-sm">図鑑の全員解放</span>
+                        <span class="text-[11px] text-sky-500">全タレントを解放済みにします</span>
+                    </div>
+                    <button id="unlock-all-zukan-btn" class="px-4 py-2 bg-[#00A1E9] hover:bg-[#0086C9] active:scale-95 text-white text-xs font-bold rounded-lg shadow-sm transition-all">
+                        全員解放
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reset Confirmation Modal (初期化確認モーダル) -->
+    <div id="reset-confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-300">
+        <div class="glass-panel rounded-2xl p-6 max-w-sm w-full flex flex-col items-center text-center gap-4 shadow-2xl transform scale-95 transition-transform duration-300 bg-white">
+            <div class="w-14 h-14 rounded-xl bg-red-100 text-red-500 flex items-center justify-center text-2xl">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <div>
+                <h3 class="text-lg font-black text-slate-800 mb-1">本当に初期化しますか？</h3>
+                <p class="text-xs text-slate-500 leading-relaxed">
+                    これまでに登録したホロライブ図鑑のデータがすべて消去され、未開放の状態に戻ります。
+                </p>
+            </div>
+            <div class="flex gap-3 w-full mt-2">
+                <button id="cancel-reset-btn" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition-colors">
+                    キャンセル
+                </button>
+                <button id="confirm-reset-btn" class="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm shadow-md transition-colors">
+                    初期化する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. タレントデータベース定義 (ホロライブ公式サイト準拠) ---
+        const holomenData = {
+            "ときのそら": { name: "ときのそら", generation: "0期生", birthday: "5月15日", debut: "2017年9月7日", height: "160cm", unit: "ソロ", desc: "ホロライブの記念すべき最初のメンバー。歌とファンを何よりも大切にする、みんなの大好きなアイドル。", youtube: "https://www.youtube.com/@TokinoSora" },
+            "ロボ子さん": { name: "ロボ子さん", generation: "0期生", birthday: "5月23日", debut: "2018年3月4日", height: "154cm", unit: "ソロ", desc: "ちょっとポンコツなところも可愛い高性能ロボット。いつも優しい笑顔でみんなを癒やしてくれる。", youtube: "https://www.youtube.com/@Robocosan" },
+            "アキ・ローゼンタール": { name: "アキ・ローゼンタール", generation: "1期生", birthday: "2月17日", debut: "2018年6月1日", height: "162cm", unit: "1期生", desc: "異世界からやってきた癒し系お姉さん。ベリーダンスやエキゾチックな魅力でファンを魅了する。", youtube: "https://www.youtube.com/@AkiRosenthal" },
+            "赤井はあと": { name: "赤井はあと", generation: "1期生", birthday: "8月10日", debut: "2018年6月2日", height: "154cm", unit: "1期生", desc: "ツンデレな魅力と、時に見せる強烈な個性が世界中で大人気。はあちゃまワールド全開！", youtube: "https://www.youtube.com/@AkaiHaato" },
+            "白上フブキ": { name: "白上フブキ", generation: "1期生・ゲーマーズ", birthday: "10月5日", debut: "2018年6月1日", height: "155cm", unit: "ホロライブゲーマーズ", desc: "白髪ケモミミのオタク狐。シャキシャキとしたお姉さん気質と、ゲームへの熱い情熱を持つみんなのリーダー。", youtube: "https://www.youtube.com/@ShirakamiFubuki" },
+            "夏色まつり": { name: "夏色まつり", generation: "1期生", birthday: "7月22日", debut: "2018年6月1日", height: "152cm", unit: "1期生", desc: "チア部所属の元気いっぱいな女の子。お祭り騒ぎが大好きな、ホロライブの圧倒的ムードメーカー。", youtube: "https://www.youtube.com/@NatsuiroMatsuri" },
+            "百鬼あやめ": { name: "百鬼あやめ", generation: "2期生", birthday: "12月13日", debut: "2018年9月3日", height: "152cm", unit: "2期生", desc: "魔界学校所属のかわいい鬼のお嬢。人間界を驚かせるためにやってきたが、かわいすぎてみんながメロメロ。", youtube: "https://www.youtube.com/@NakiriAyame" },
+            "癒月ちょこ": { name: "癒月ちょこ", generation: "2期生", birthday: "2月14日", debut: "2018年9月4日", height: "165cm", unit: "2期生", desc: "ホロライブの保健医お姉さん。料理がめちゃくちゃ上手で、大人の色気と優しい声でみんなをとろけさせる。", youtube: "https://www.youtube.com/@YuzukiChoco" },
+            "大空スバル": { name: "大空スバル", generation: "2期生", birthday: "7月2日", debut: "2018年9月16日", height: "154cm", unit: "2期生", desc: "総合格闘技部＆新体操部のマネージャー。男勝りで元気いっぱい、ツッコミが冴え渡るホロライブの太陽（カモ）。", youtube: "https://www.youtube.com/@OozoraSubaru" },
+            "AZKi": { name: "AZKi", generation: "0期生", birthday: "7月1日", debut: "2018年11月15日", height: "158cm", unit: "ソロ", desc: "仮想世界から音楽を通じて一人ひとりと繋がるバーチャルシンガー。透き通る歌声で聴く人の心を揺さぶる。", youtube: "https://www.youtube.com/@AZKi" },
+            "大神ミオ": { name: "大神ミオ", generation: "ゲーマーズ", birthday: "8月20日", debut: "2018年12月7日", height: "160cm", unit: "ホロライブゲーマーズ", desc: "どこか神社に現れた黒髪のケモミミ少女。タロット占いも得意な、ホロライブのみんなを包み込む優しいお母さん。", youtube: "https://www.youtube.com/@OokamiMio" },
+            "さくらみこ": { name: "さくらみこ", generation: "0期生", birthday: "3月5日", debut: "2018年8月1日", height: "152cm", unit: "ソロ", desc: "電脳桜神社に仕えるエリート巫女。たいへんエリートなポンコツっぷりで、みんなを笑顔にする天才。", youtube: "https://www.youtube.com/@SakuraMiko" },
+            "猫又おかゆ": { name: "猫又おかゆ", generation: "ゲーマーズ", birthday: "2月22日", debut: "2019年4月6日", height: "152cm", unit: "ホロライブゲーマーズ", desc: "おにぎり屋のおばあちゃんに飼われている猫。自由気ままで、人を惹きつけるマイペースで優しいイケボの持ち主。", youtube: "https://www.youtube.com/@NekomataOkayu" },
+            "戌神ころね": { name: "戌神ころね", generation: "ゲーマーズ", birthday: "10月1日", debut: "2019年4月13日", height: "156cm", unit: "ホロライブゲーマーズ", desc: "都会にあるパン屋さんにいる犬。レトロゲームへの深い愛と、終わらない超耐久配信で世界を驚かせる（可愛い）。", youtube: "https://www.youtube.com/@InugamiKorone" },
+            "星街すいせい": { name: "星街すいせい", generation: "0期生", birthday: "3月22日", debut: "2018年3月22日", height: "160cm", unit: "ソロ", desc: "歌とアイドルを愛する永遠の18歳バーチャルアイドル。圧倒的な歌唱力と表現力で武道館の夢を叶えた彗星。", youtube: "https://www.youtube.com/@HoshimachiSuisei" },
+            "兎田ぺこら": { name: "兎田ぺこら", generation: "3期生", birthday: "1月12日", debut: "2019年7月17日", height: "153cm", unit: "3期生", desc: "寂しがり屋なうさ耳の女の子。特徴的な笑い声と、視聴者との掛け合いが最高に面白いエンターテイナー。", youtube: "https://www.youtube.com/@usadapekora" },
+            "不知火フレア": { name: "不知火フレア", generation: "3期生", birthday: "4月2日", debut: "2019年8月7日", height: "158cm", unit: "3期生", desc: "ハーフエルフの頼れるお姉さん。歌がもの凄く上手で、優しく情に厚い、ホロライブきってのイケメンエルフ。", youtube: "https://www.youtube.com/@ShiranuiFlare" },
+            "白銀ノエル": { name: "白銀ノエル", generation: "3期生", birthday: "11月24日", debut: "2019年8月8日", height: "158cm", unit: "3期生", desc: "おっとりしているが、なんでも筋力でどうにかする物騒な一面を持つゆるふわ脳筋女騎士。ASMR配信や牛丼が大好き。", youtube: "https://www.youtube.com/@ShiroganeNoel" },
+            "宝鐘マリン": { name: "宝鐘マリン", generation: "3期生", birthday: "7月30日", debut: "2019年8月11日", height: "150cm", unit: "3期生", desc: "宝石、宝、お金が大好きで、海賊になって宝を探すのが夢の宝鐘海賊団船長。キレのあるトークと圧倒的な歌唱力でファンを魅了する。", youtube: "https://www.youtube.com/@HoushouMarine" },
+            "角巻わため": { name: "角巻わため", generation: "4期生", birthday: "6月6日", debut: "2019年12月29日", height: "151cm", unit: "4期生", desc: "吟遊詩人をしながらのんびり旅をしている羊。歌が大好きで、もふもふの毛並みと優しい笑顔でみんなを癒やす。", youtube: "https://www.youtube.com/@TsunomakiWatame" },
+            "常闇トワ": { name: "常闇トワ", generation: "4期生", birthday: "8月8日", debut: "2020年1月3日", height: "150cm", unit: "4期生", desc: "1人前の悪魔になるための社会勉強として人間界にやってきた小悪魔。悪魔らしいイタズラをするつもりが、いつも「TMT（トワ様マジ天使）」と言われてしまう。", youtube: "https://www.youtube.com/@TokoyamiTowa" },
+            "姫森ルーナ": { name: "姫森ルーナ", generation: "4期生", birthday: "10月10日", debut: "2020年1月4日", height: "140cm", unit: "4期生", desc: "お菓子の国からやってきた甘えん坊のプリンセス。エレクトーンの天才的な腕前と、可愛らしい「んなぁ」という喋り方が特徴。", youtube: "https://www.youtube.com/@HimemoriLuna" },
+            "雪花ラミィ": { name: "雪花ラミィ", generation: "5期生", birthday: "11月15日", debut: "2020年8月12日", height: "158cm", unit: "5期生", desc: "人里離れた白銀の大地に住む、雪の一族の令嬢。お酒とファンをこよなく愛する、清楚で優しいお姉さん。", youtube: "https://www.youtube.com/@YukihanaLamy" },
+            "桃鈴ねね": { name: "桃鈴ねね", generation: "5期生", birthday: "3月2日", debut: "2020年8月13日", height: "159cm", unit: "5期生", desc: "アイドルに憧れて異世界からやってきた女の子。元気いっぱいの歌声と笑顔で、世界中の人々を夫にするスーパーねねち！", youtube: "https://www.youtube.com/@MomosuzuNene" },
+            "獅白ぼたん": { name: "獅白ぼたん", generation: "5期生", birthday: "9月8日", debut: "2020年8月14日", height: "166cm", unit: "5期生", desc: "見た目とは裏腹にぐうたらな性格のホワイトライオン。FPSの腕前が抜群で、どんな状況でも頼りになるクールなお姉さん。", youtube: "https://www.youtube.com/@ShishiroBotan" },
+            "尾丸ポルカ": { name: "尾丸ポルカ", generation: "5期生", birthday: "1月30日", debut: "2020年8月16日", height: "153cm", unit: "5期生", desc: "バーチャル界のサーカス団の座長。圧倒的なテンションと多彩な芸、そして心のこもった表現力で観客を魅了するエンターテイナー。", youtube: "https://www.youtube.com/@OmaruPolka" }
+        };
+
+        // 解放（検出）済みキャラの記録（ローカルストレージから読み込み）
+        const STORAGE_KEY = 'hololive_unlocked_data';
+        let unlockedHolomen = {};
+
+        function unlockAllHolomen() {
+            Object.keys(holomenData).forEach(key => {
+                unlockedHolomen[key] = true;
+            });
+            saveUnlockedData();
+        }
+        
+        function loadUnlockedData() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    unlockedHolomen = JSON.parse(saved);
+                }
+                // 一旦全員解放状態にする
+                unlockAllHolomen();
+            } catch(e) {
+                console.error("LocalStorage load failed:", e);
+                unlockedHolomen = {};
+                unlockAllHolomen();
+            }
+        }
+
+        function saveUnlockedData() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(unlockedHolomen));
+            } catch(e) {
+                console.error("LocalStorage save failed:", e);
+            }
+        }
+
+        loadUnlockedData();
+
+        // --- 2. Floating Background Objects (ホロライブ公式シアン＆ホワイト三角モチーフ) ---
+        const floatingContainer = document.getElementById('floating-container');
+        const colors = ['text-[#00A1E9]/30', 'text-sky-300/40', 'text-cyan-400/25', 'text-sky-200/50'];
+
+        function createFloatingObject() {
+            const obj = document.createElement('div');
+            const randomColor = colors[Math.floor(Math.random() * colors.length)];
+            obj.className = `floating-triangle ${randomColor}`;
+            const left = Math.random() * 100;
+            const size = Math.random() * 1.4 + 0.6;
+            const duration = Math.random() * 10 + 9;
+            const delay = Math.random() * 5;
+
+            obj.style.left = `${left}vw`;
+            obj.style.width = `${size}rem`;
+            obj.style.height = `${size}rem`;
+            obj.style.animationDuration = `${duration}s`;
+            obj.style.animationDelay = `${delay}s`;
+
+            floatingContainer.appendChild(obj);
+            setTimeout(() => obj.remove(), (duration + delay) * 1000);
+        }
+
+        setInterval(createFloatingObject, 850);
+        for(let i=0; i<15; i++) createFloatingObject();
+
+        // --- 3. Auto Load Teachable Machine Model on Startup ---
+        let model = null;
+
+        function getAbsoluteUrl(relativePath) {
+            const path = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
+            return window.location.origin + path + relativePath;
+        }
+
+        const loadingScreen = document.getElementById('loading-screen');
+        const progressBar = document.getElementById('progress-bar');
+        const loadingTitle = document.getElementById('loading-title');
+        const loadingSubtitle = document.getElementById('loading-subtitle');
+
+        // ページ読み込み時に直接モデル読み込み＆キャプチャ画面表示
+        window.addEventListener('load', async () => {
+            let progress = 0;
+            const progressInterval = setInterval(() => {
+                if (progress < 90) {
+                    progress += 5;
+                    progressBar.style.width = progress + '%';
+                }
+            }, 50);
+
+            try {
+                const modelURL = getAbsoluteUrl("model.json");
+                const metadataURL = getAbsoluteUrl("metadata.json");
+                model = await tmImage.load(modelURL, metadataURL);
+
+                clearInterval(progressInterval);
+                progressBar.style.width = '100%';
+
+                setTimeout(() => {
+                    loadingScreen.classList.add('opacity-0');
+                    setTimeout(() => {
+                        loadingScreen.classList.add('hidden');
+                        showCaptureScreen();
+                    }, 500);
+                }, 400);
+            } catch (err) {
+                clearInterval(progressInterval);
+                console.error("Model load error:", err);
+                loadingTitle.textContent = "モデルの読み込みに失敗しました";
+                loadingSubtitle.textContent = "Live Serverで起動しているか確認してください";
+                progressBar.classList.add('bg-red-500');
+            }
+        });
+
+        // --- 4. Screen Transitions ---
+        const captureScreenEl = document.getElementById('capture-screen');
+        const mainScreenEl = document.getElementById('main-screen');
+        const detailScreenEl = document.getElementById('detail-screen');
+
+        function hideAllScreens() {
+            [captureScreenEl, mainScreenEl, detailScreenEl].forEach(screen => {
+                screen.classList.add('opacity-0');
+                setTimeout(() => screen.classList.add('hidden'), 300);
+            });
+        }
+
+        function showCaptureScreen() {
+            captureScreenEl.classList.remove('hidden');
+            setTimeout(() => captureScreenEl.classList.remove('opacity-0'), 50);
+        }
+
+        function showMainScreen() {
+            const gridContainer = document.getElementById('card-grid');
+            mainScreenEl.classList.remove('hidden');
+            gridContainer.innerHTML = ''; // 再描画できるようにクリア
+
+            // グループ（期生）順の定義
+            const generationOrder = ["0期生", "1期生", "2期生", "ゲーマーズ", "3期生", "4期生", "5期生"];
+
+            generationOrder.forEach(gen => {
+                // 期生ごとのセクションヘッダーを作成（公式サイトの見出しバー風）
+                const section = document.createElement('div');
+                section.className = 'col-span-full mt-5 mb-2';
+                section.innerHTML = `
+                    <div class="flex items-center justify-between border-b-2 border-sky-200 pb-1.5">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-1.5 h-5 bg-[#00A1E9] rounded-sm"></span>
+                            <h2 class="text-lg md:text-xl font-black text-slate-800 tracking-wide">${gen}</h2>
+                        </div>
+                        <span class="text-[10px] font-en font-extrabold tracking-widest text-sky-400 uppercase">GENERATION</span>
+                    </div>
+                `;
+                gridContainer.appendChild(section);
+
+                // 該当する期生のメンバーをフィルタリング
+                Object.keys(holomenData).forEach(key => {
+                    const data = holomenData[key];
+                    if (data.generation.includes(gen)) {
+                        const isUnlocked = unlockedHolomen[key];
+                        const card = document.createElement('div');
+                        
+                        // 解放・未解放共通でまったく同じ高さを保証するスタイル設定（公式サイトのタレントカード風）
+                        card.className = 'bg-white/95 backdrop-blur-sm rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer overflow-hidden flex flex-col p-3 items-center text-center justify-center h-40 sm:h-44 border relative group';
+                        
+                        if (isUnlocked) {
+                            // 解放済みのカード
+                            const iconPath = `public/ホロメンアイコン/${data.name}/${data.name}.png`;
+                            card.classList.add('border-sky-100', 'hover:border-[#00A1E9]');
+                            card.innerHTML = `
+                                <div class="absolute top-0 left-0 right-0 h-1 bg-[#00A1E9] opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-b from-sky-50 to-white mb-2 flex items-center justify-center shadow-inner overflow-hidden border-2 border-sky-200 group-hover:border-[#00A1E9] transition-colors shrink-0">
+                                    <img src="${iconPath}" alt="${data.name}" class="w-full h-full object-cover" onerror="this.onerror=null; if(this.parentElement){ this.parentElement.innerHTML='<i class=\\'fa-solid fa-star text-[#00A1E9] text-xl\\'></i>'; }">
+                                </div>
+                                <h3 class="font-black text-slate-800 text-xs sm:text-sm mb-1 leading-tight line-clamp-2 h-8 flex items-center justify-center">${data.name}</h3>
+                                <p class="text-[10px] sm:text-xs text-[#00A1E9] font-bold shrink-0 flex items-center gap-1">PROFILE <i class="fa-solid fa-chevron-right text-[9px]"></i></p>
+                            `;
+                            // 解放済みの場合はタップで詳細モーダルを表示
+                            card.addEventListener('click', () => openZukanModal(data));
+                        } else {
+                            // 未解放のカード（高さ・構造を完全一致）
+                            card.className = 'bg-slate-100/75 border border-dashed border-sky-200 rounded-xl flex flex-col p-3 items-center text-center justify-center select-none opacity-65 h-40 sm:h-44';
+                            card.innerHTML = `
+                                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-slate-200/80 mb-2 flex items-center justify-center shadow-inner text-slate-400 border border-slate-300 shrink-0">
+                                    <i class="fa-solid fa-lock text-xl"></i>
+                                </div>
+                                <h3 class="font-bold text-slate-400 text-xs sm:text-sm mb-1 leading-tight h-8 flex items-center justify-center">???</h3>
+                                <p class="text-[10px] sm:text-xs text-slate-400 font-medium shrink-0">未開放</p>
+                            `;
+                        }
+                        
+                        gridContainer.appendChild(card);
+                    }
+                });
+            });
+
+            setTimeout(() => mainScreenEl.classList.remove('opacity-0'), 50);
+        }
+
+        // --- 図鑑詳細モーダル処理 ---
+        const zukanModal = document.getElementById('zukan-modal');
+        const closeZukanModalBtn = document.getElementById('close-zukan-modal');
+
+        function openZukanModal(data) {
+            document.getElementById('zukan-modal-name').textContent = data.name;
+            document.getElementById('zukan-modal-gen').textContent = data.generation;
+            document.getElementById('zukan-modal-birthday').textContent = data.birthday;
+            document.getElementById('zukan-modal-debut').textContent = data.debut;
+            document.getElementById('zukan-modal-height').textContent = data.height;
+            document.getElementById('zukan-modal-desc').textContent = data.desc;
+
+            // 図鑑詳細モーダルのYouTubeボタンにURLを設定
+            const modalYoutubeBtn = document.getElementById('zukan-modal-youtube');
+            if (modalYoutubeBtn) {
+                modalYoutubeBtn.href = data.youtube || `https://www.youtube.com/results?search_query=${encodeURIComponent(data.name + ' hololive')}`;
+            }
+
+            // ローカル画像 (public/ホロメン/名前/名前.png) の指定
+            const imgPath = `public/ホロメン/${data.name}/${data.name}.png`;
+            const modalImg = document.getElementById('zukan-modal-img');
+            const modalPlaceholder = document.getElementById('zukan-modal-placeholder');
+
+            modalImg.onload = () => {
+                modalImg.classList.remove('hidden');
+                modalPlaceholder.classList.add('hidden');
+            };
+            modalImg.onerror = () => {
+                modalImg.classList.add('hidden');
+                modalPlaceholder.classList.remove('hidden');
+            };
+            modalImg.src = imgPath;
+
+            zukanModal.classList.remove('hidden');
+            setTimeout(() => {
+                zukanModal.classList.remove('opacity-0');
+                zukanModal.firstElementChild.classList.remove('scale-95');
+                zukanModal.firstElementChild.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeZukanModal() {
+            zukanModal.classList.add('opacity-0');
+            zukanModal.firstElementChild.classList.remove('scale-100');
+            zukanModal.firstElementChild.classList.add('scale-95');
+            setTimeout(() => zukanModal.classList.add('hidden'), 300);
+        }
+
+        closeZukanModalBtn.addEventListener('click', closeZukanModal);
+        zukanModal.addEventListener('click', (e) => {
+            if (e.target === zukanModal) closeZukanModal();
+        });
+
+        // --- 5. Camera & AI Prediction Logic ---
+        const startCameraBtn = document.getElementById('start-camera-btn');
+        const cameraPromptPanel = document.getElementById('camera-prompt-panel');
+        const cameraUi = document.getElementById('camera-ui');
+        const cameraFeed = document.getElementById('camera-feed');
+        const snapshotCanvas = document.getElementById('snapshot-canvas');
+        const shutterBtn = document.getElementById('shutter-btn');
+        let mediaStream = null;
+        let stopCameraTimeout = null;
+
+        async function startCamera() {
+            // 停止処理のタイマーが動いていたらキャンセルする
+            if (stopCameraTimeout) {
+                clearTimeout(stopCameraTimeout);
+                stopCameraTimeout = null;
+            }
+
+            cameraPromptPanel.classList.add('hidden');
+            cameraUi.classList.remove('hidden', 'camera-fade-out');
+
+            if (mediaStream && mediaStream.active) {
+                mediaStream.getVideoTracks().forEach(track => track.enabled = true);
+                return;
+            }
+
+            // ブラウザがカメラAPIに対応しているか確認（HTTPSまたはlocalhost以外だとundefinedになる）
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                cameraPromptPanel.classList.remove('hidden');
+                cameraUi.classList.add('hidden');
+                startCameraBtn.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-2"></i>HTTPS環境で開いてください';
+                return;
+            }
+
+            try {
+                // まずは背面カメラを優先して試行
+                mediaStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: "environment" }, 
+                    audio: false 
+                });
+                cameraFeed.srcObject = mediaStream;
+                await cameraFeed.play().catch(e => console.warn("Video play warning:", e));
+            } catch (err) {
+                console.warn("Environment camera failed, falling back to default camera:", err);
+                try {
+                    // PCや背面カメラ非対応端末向けに、カメラ指定なしで再試行
+                    mediaStream = await navigator.mediaDevices.getUserMedia({ 
+                        video: true, 
+                        audio: false 
+                    });
+                    cameraFeed.srcObject = mediaStream;
+                    await cameraFeed.play().catch(e => console.warn("Video play warning:", e));
+                } catch (fallbackErr) {
+                    console.error("Camera access error: ", fallbackErr);
+                    cameraPromptPanel.classList.remove('hidden');
+                    cameraUi.classList.add('hidden');
+                    
+                    let errorMsg = "カメラを起動できません";
+                    if (fallbackErr.name === "NotAllowedError" || fallbackErr.name === "PermissionDeniedError") {
+                        errorMsg = "カメラの許可が必要です";
+                    } else if (fallbackErr.name === "NotFoundError" || fallbackErr.name === "DevicesNotFoundError") {
+                        errorMsg = "カメラが見つかりません";
+                    } else if (fallbackErr.name === "NotReadableError" || fallbackErr.name === "TrackStartError") {
+                        errorMsg = "他のアプリがカメラを使用中です";
+                    }
+                    startCameraBtn.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i>${errorMsg}`;
+                }
+            }
+        }
+
+        startCameraBtn.addEventListener('click', startCamera);
+
+        function stopCamera() {
+            if (mediaStream) {
+                // カメラ映像のフェードアウト効果
+                cameraUi.classList.add('camera-fade-out');
+                stopCameraTimeout = setTimeout(() => {
+                    if (mediaStream) {
+                        mediaStream.getTracks().forEach(track => track.stop());
+                        mediaStream = null;
+                        cameraFeed.srcObject = null;
+                    }
+                    cameraUi.classList.add('hidden');
+                    cameraUi.classList.remove('camera-fade-out');
+                    cameraPromptPanel.classList.remove('hidden');
+                    stopCameraTimeout = null;
+                }, 400);
+            }
+        }
+
+        shutterBtn.addEventListener('click', async () => {
+            if (!model) return;
+
+            snapshotCanvas.width = cameraFeed.videoWidth || 640;
+            snapshotCanvas.height = cameraFeed.videoHeight || 480;
+            const ctx = snapshotCanvas.getContext('2d');
+            ctx.drawImage(cameraFeed, 0, 0, snapshotCanvas.width, snapshotCanvas.height);
+            
+            const imageDataUrl = snapshotCanvas.toDataURL('image/jpeg');
+
+            // 撮影時のフェードアウトアニメーション
+            cameraUi.classList.add('camera-fade-out');
+            captureScreenEl.classList.add('opacity-0');
+
+            setTimeout(async () => {
+                if (mediaStream) {
+                    mediaStream.getVideoTracks().forEach(track => track.enabled = false);
+                }
+
+                captureScreenEl.classList.add('hidden');
+                cameraUi.classList.add('hidden');
+                cameraUi.classList.remove('camera-fade-out');
+                cameraPromptPanel.classList.remove('hidden');
+
+                loadingTitle.textContent = "ホロメンを識別中...";
+                loadingSubtitle.textContent = "ANALYZING...";
+                progressBar.style.width = '0%';
+                progressBar.classList.remove('bg-red-500');
+                
+                loadingScreen.classList.remove('hidden');
+                setTimeout(() => loadingScreen.classList.remove('opacity-0'), 50);
+
+                try {
+                    let progress = 0;
+                    const interval = setInterval(() => {
+                        if (progress < 95) { progress += 10; progressBar.style.width = progress + '%'; }
+                    }, 50);
+
+                    const predictions = await model.predict(snapshotCanvas);
+                    predictions.sort((a, b) => b.probability - a.probability);
+                    const bestMatch = predictions[0];
+
+                    clearInterval(interval);
+                    progressBar.style.width = '100%';
+
+                    updateDetailScreen(bestMatch.className, bestMatch.probability, imageDataUrl);
+
+                    setTimeout(() => {
+                        loadingScreen.classList.add('opacity-0');
+                        setTimeout(() => {
+                            loadingScreen.classList.add('hidden');
+                            detailScreenEl.classList.remove('hidden');
+                            setTimeout(() => detailScreenEl.classList.remove('opacity-0'), 50);
+                        }, 500);
+                    }, 500);
+
+                } catch (err) {
+                    console.error("Prediction error:", err);
+                    loadingTitle.textContent = "識別エラーが発生しました";
+                    loadingSubtitle.textContent = "もう一度お試しください";
+                }
+            }, 400);
+        });
+
+        function updateDetailScreen(className, probability, imgSrc) {
+            const nameEl = document.getElementById('detail-name');
+            const subEl = document.getElementById('detail-sub');
+            const badgeEl = document.getElementById('detail-badge');
+            const birthdayEl = document.getElementById('info-birthday');
+            const debutEl = document.getElementById('info-debut');
+            const heightEl = document.getElementById('info-height');
+            const descEl = document.getElementById('detail-description');
+            const youtubeBtn = document.getElementById('youtube-link-btn');
+            
+            const snapshotImg = document.getElementById('captured-snapshot');
+            const placeholder = document.getElementById('snapshot-placeholder');
+
+            // 撮影画像ではなく、指定されたパス (public/ホロメン/名前/名前.png) を読み込む
+            const holomenImgPath = `public/ホロメン/${className}/${className}.png`;
+            
+            snapshotImg.onload = () => {
+                snapshotImg.classList.remove('hidden');
+                placeholder.classList.add('hidden');
+            };
+            snapshotImg.onerror = () => {
+                snapshotImg.classList.add('hidden');
+                placeholder.classList.remove('hidden');
+            };
+            snapshotImg.src = holomenImgPath;
+
+            const percent = (probability * 100).toFixed(1);
+            badgeEl.textContent = `一致度: ${percent}%`;
+
+            if (holomenData[className]) {
+                const info = holomenData[className];
+                // キャラを解放済みに設定しローカルストレージに保存
+                unlockedHolomen[className] = true;
+                saveUnlockedData();
+
+                nameEl.textContent = info.name;
+                subEl.textContent = info.generation;
+                birthdayEl.textContent = info.birthday;
+                debutEl.textContent = info.debut;
+                heightEl.textContent = info.height;
+                descEl.textContent = info.desc;
+                youtubeBtn.href = info.youtube;
+            } else {
+                nameEl.textContent = className;
+                subEl.textContent = "ホロライブタレント";
+                birthdayEl.textContent = "---";
+                debutEl.textContent = "---";
+                heightEl.textContent = "---";
+                descEl.textContent = "モデルが検出したホロライブメンバーです。";
+                youtubeBtn.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(className + ' hololive')}`;
+            }
+        }
+
+        // --- 6. Navigation & Sidebar ---
+        const menuBtns = document.querySelectorAll('.menu-btn');
+        const sidebarMenu = document.getElementById('sidebar-menu');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+        const closeSidebarBtn = document.getElementById('close-sidebar');
+
+        function openSidebar() {
+            sidebarOverlay.classList.remove('hidden');
+            setTimeout(() => {
+                sidebarOverlay.classList.remove('opacity-0');
+                sidebarMenu.classList.remove('-translate-x-full');
+            }, 10);
+        }
+
+        function closeSidebar() {
+            sidebarOverlay.classList.add('opacity-0');
+            sidebarMenu.classList.add('-translate-x-full');
+            setTimeout(() => sidebarOverlay.classList.add('hidden'), 300);
+        }
+
+        menuBtns.forEach(btn => btn.addEventListener('click', openSidebar));
+        closeSidebarBtn.addEventListener('click', closeSidebar);
+        sidebarOverlay.addEventListener('click', closeSidebar);
+
+        document.getElementById('nav-capture').addEventListener('click', () => {
+            closeSidebar();
+            stopCamera();
+            hideAllScreens();
+            setTimeout(showCaptureScreen, 300);
+        });
+
+        document.getElementById('nav-zukan').addEventListener('click', () => {
+            closeSidebar();
+            stopCamera();
+            hideAllScreens();
+            setTimeout(showMainScreen, 300);
+        });
+
+        // --- 設定モーダル制御 ---
+        const settingsModal = document.getElementById('settings-modal');
+        const closeSettingsModalBtn = document.getElementById('close-settings-modal');
+        const animationToggle = document.getElementById('animation-toggle');
+
+        function openSettingsModal() {
+            settingsModal.classList.remove('hidden');
+            setTimeout(() => {
+                settingsModal.classList.remove('opacity-0');
+                settingsModal.firstElementChild.classList.remove('scale-95');
+                settingsModal.firstElementChild.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeSettingsModal() {
+            settingsModal.classList.add('opacity-0');
+            settingsModal.firstElementChild.classList.remove('scale-100');
+            settingsModal.firstElementChild.classList.add('scale-95');
+            setTimeout(() => settingsModal.classList.add('hidden'), 300);
+        }
+
+        document.getElementById('nav-settings').addEventListener('click', () => {
+            closeSidebar();
+            openSettingsModal();
+        });
+
+        closeSettingsModalBtn.addEventListener('click', closeSettingsModal);
+        settingsModal.addEventListener('click', (e) => {
+            if (e.target === settingsModal) closeSettingsModal();
+        });
+
+        // アニメーションON/OFF切り替え（初期値 ON）
+        animationToggle.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                document.body.classList.remove('no-animation');
+            } else {
+                document.body.classList.add('no-animation');
+            }
+        });
+
+        // --- 図鑑データ初期化（リセット）機能 ---
+        const resetZukanBtn = document.getElementById('reset-zukan-btn');
+        const resetConfirmModal = document.getElementById('reset-confirm-modal');
+        const cancelResetBtn = document.getElementById('cancel-reset-btn');
+        const confirmResetBtn = document.getElementById('confirm-reset-btn');
+
+        function openResetConfirmModal() {
+            resetConfirmModal.classList.remove('hidden');
+            setTimeout(() => {
+                resetConfirmModal.classList.remove('opacity-0');
+                resetConfirmModal.firstElementChild.classList.remove('scale-95');
+                resetConfirmModal.firstElementChild.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeResetConfirmModal() {
+            resetConfirmModal.classList.add('opacity-0');
+            resetConfirmModal.firstElementChild.classList.remove('scale-100');
+            resetConfirmModal.firstElementChild.classList.add('scale-95');
+            setTimeout(() => resetConfirmModal.classList.add('hidden'), 300);
+        }
+
+        resetZukanBtn.addEventListener('click', openResetConfirmModal);
+        cancelResetBtn.addEventListener('click', closeResetConfirmModal);
+        resetConfirmModal.addEventListener('click', (e) => {
+            if (e.target === resetConfirmModal) closeResetConfirmModal();
+        });
+
+        confirmResetBtn.addEventListener('click', () => {
+            unlockedHolomen = {};
+            saveUnlockedData();
+            closeResetConfirmModal();
+            closeSettingsModal();
+            if (!mainScreenEl.classList.contains('hidden')) {
+                showMainScreen();
+            }
+        });
+
+        // 全員解放ボタンのイベント
+        const unlockAllZukanBtn = document.getElementById('unlock-all-zukan-btn');
+        if (unlockAllZukanBtn) {
+            unlockAllZukanBtn.addEventListener('click', () => {
+                unlockAllHolomen();
+                closeSettingsModal();
+                if (!mainScreenEl.classList.contains('hidden')) {
+                    showMainScreen();
+                }
+            });
+        }
+
+        document.getElementById('re-capture-btn').addEventListener('click', () => {
+            hideAllScreens();
+            cameraPromptPanel.classList.add('hidden');
+            cameraUi.classList.remove('hidden');
+            setTimeout(() => {
+                captureScreenEl.classList.remove('hidden');
+                setTimeout(() => {
+                    captureScreenEl.classList.remove('opacity-0');
+                    startCamera();
+                }, 50);
+            }, 300);
+        });
+    </script>
+</body>
+</html>
